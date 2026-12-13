@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <title>外勤打卡</title>
+  <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+  <style>
+    :root { --green: #06c755; --green-dark: #05a847; --red: #e53935; --gray: #6b7280; --bg: #f3f5f7; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: #1f2937;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
+    main { max-width: 480px; margin: 0 auto; padding: 16px 16px 32px; }
+    header { text-align: center; padding: 8px 0 16px; }
+    header h1 { margin: 0; font-size: 18px; color: var(--gray); font-weight: 600; }
+    #clock { font-size: 48px; font-weight: 700; letter-spacing: 1px; font-variant-numeric: tabular-nums; }
+    #date { color: var(--gray); }
+    .card { background: #fff; border-radius: 14px; padding: 16px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+    .hidden { display: none !important; }
+    .center { text-align: center; }
+    .hello { font-size: 20px; font-weight: 600; }
+    .muted { color: var(--gray); font-size: 14px; }
+    .loc-row { display: flex; align-items: flex-start; gap: 10px; }
+    .loc-row .icon { font-size: 22px; line-height: 1.2; }
+    .loc-row .text { flex: 1; }
+    .loc-ok { color: var(--green-dark); font-weight: 600; }
+    .loc-warn { color: #b45309; font-weight: 600; }
+    .loc-err { color: var(--red); font-weight: 600; }
+    .types { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+    .type-btn { padding: 22px 0; font-size: 22px; font-weight: 700; border-radius: 14px; border: 2px solid #d1d5db;
+      background: #fff; color: #374151; }
+    .type-btn.active[data-type="上班"] { border-color: var(--green); background: #e8f9ee; color: var(--green-dark); }
+    .type-btn.active[data-type="下班"] { border-color: #2563eb; background: #eaf1fe; color: #1d4ed8; }
+    textarea, input[type=text] { width: 100%; font-size: 16px; padding: 12px; border: 1px solid #d1d5db; border-radius: 10px;
+      font-family: inherit; resize: none; }
+    .btn { display: block; width: 100%; padding: 16px; font-size: 18px; font-weight: 700; border: 0; border-radius: 14px;
+      background: var(--green); color: #fff; margin-top: 12px; }
+    .btn:disabled { background: #a7dcbc; }
+    .btn.secondary { background: #e5e7eb; color: #374151; }
+    .btn.small { display: inline-block; width: auto; padding: 6px 12px; font-size: 14px; margin: 6px 0 0; }
+    .msg { margin-top: 10px; padding: 10px 12px; border-radius: 10px; font-size: 15px; }
+    .msg.err { background: #fdecea; color: #b71c1c; }
+    .msg.info { background: #eef2ff; color: #3730a3; }
+    .big-icon { font-size: 56px; }
+    .detail { text-align: left; line-height: 1.8; word-break: break-all; }
+    .detail a { color: #2563eb; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>外勤打卡</h1>
+    <div id="clock">--:--</div>
+    <div id="date"></div>
+  </header>
+
+  <!-- 載入中 -->
+  <section id="view-loading" class="view card center">
+    <p>載入中…</p>
+  </section>
+
+  <!-- 首次綁定 -->
+  <section id="view-register" class="view hidden">
+    <div class="card">
+      <div class="hello">第一次使用</div>
+      <p class="muted">請輸入您的<b>真實姓名</b>，送出後由管理者審核，審核通過就能開始打卡。</p>
+      <input type="text" id="reg-name" maxlength="20" placeholder="例：王小明" autocomplete="name">
+      <button class="btn" id="btn-register">送出申請</button>
+      <div id="reg-msg" class="msg err hidden"></div>
+    </div>
+  </section>
+
+  <!-- 等待審核 -->
+  <section id="view-pending" class="view card center hidden">
+    <div class="big-icon">⏳</div>
+    <p class="hello">等待管理者審核</p>
+    <p class="muted">申請已送出（<span id="pending-name"></span>），審核通過後再重新開啟打卡連結即可。</p>
+    <button class="btn secondary" onclick="liff.closeWindow()">關閉</button>
+  </section>
+
+  <!-- 已停用 -->
+  <section id="view-disabled" class="view card center hidden">
+    <div class="big-icon">🚫</div>
+    <p class="hello">帳號已停用</p>
+    <p class="muted">如有疑問請聯絡管理者。</p>
+  </section>
+
+  <!-- 打卡 -->
+  <section id="view-punch" class="view hidden">
+    <div class="card">
+      <div class="hello"><span id="staff-name"></span> 您好</div>
+      <div id="last-punch" class="muted"></div>
+    </div>
+
+    <div class="card">
+      <div class="loc-row">
+        <div class="icon">📍</div>
+        <div class="text">
+          <div id="loc-status">定位中…</div>
+          <div id="loc-detail" class="muted"></div>
+          <button class="btn secondary small" id="btn-relocate">重新定位</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="types">
+      <button class="type-btn" data-type="上班">上班</button>
+      <button class="type-btn" data-type="下班">下班</button>
+    </div>
+
+    <div class="card">
+      <textarea id="note" rows="2" maxlength="100" placeholder="備註（選填），例：拜訪 ABC 公司"></textarea>
+    </div>
+
+    <button class="btn" id="btn-submit" disabled>請先選擇上班或下班</button>
+    <div id="punch-msg" class="msg err hidden"></div>
+  </section>
+
+  <!-- 完成 -->
+  <section id="view-done" class="view card center hidden">
+    <div class="big-icon">✅</div>
+    <p class="hello" id="done-title"></p>
+    <div class="detail" id="done-detail"></div>
+    <div id="done-msg" class="msg info hidden"></div>
+    <button class="btn" onclick="liff.closeWindow()">完成</button>
+  </section>
+
+  <!-- 錯誤 -->
+  <section id="view-error" class="view card center hidden">
+    <div class="big-icon">⚠️</div>
+    <p id="error-msg"></p>
+    <button class="btn secondary" onclick="location.reload()">重新整理</button>
+  </section>
+</main>
+
+<script>
+  // ===== 設定（部署時只需要改這兩個值） =====
+  const CONFIG = {
+    LIFF_ID: '請填入LIFF_ID',
+    GAS_URL: 'https://script.google.com/macros/s/AKfycbz1GGaCw8UBExUcVnbI-xVHRYmJBUUmFGeTddY8k5XnDmG0YudI2iLxZW7aRYFjZCAX/exec',
+  };
+
+  // ===== 狀態 =====
+  const state = { type: null, pos: null, sending: false, watchId: null, watchTimer: null };
+  const $ = (id) => document.getElementById(id);
+
+  function show(view) {
+    document.querySelectorAll('.view').forEach((v) => v.classList.add('hidden'));
+    $('view-' + view).classList.remove('hidden');
+  }
+  function showError(msg) { $('error-msg').textContent = msg; show('error'); }
+  function setMsg(id, text) {
+    const el = $(id);
+    el.textContent = text || '';
+    el.classList.toggle('hidden', !text);
+  }
+
+  // ===== 時鐘（僅顯示用，實際打卡時間以伺服器為準） =====
+  function startClock() {
+    const tick = () => {
+      const d = new Date();
+      const p = (n) => String(n).padStart(2, '0');
+      $('clock').textContent = p(d.getHours()) + ':' + p(d.getMinutes());
+      $('date').textContent = d.getFullYear() + '/' + p(d.getMonth() + 1) + '/' + p(d.getDate()) +
+        '（' + '日一二三四五六'[d.getDay()] + '）';
+    };
+    tick();
+    setInterval(tick, 1000);
+  }
+
+  // ===== 後端 API =====
+  async function api(action, data) {
+    const payload = Object.assign({ action: action, idToken: liff.getIDToken() }, data || {});
+    let res;
+    try {
+      // 不設定 Content-Type（預設 text/plain），避免跨網域預檢請求
+      res = await fetch(CONFIG.GAS_URL, { method: 'POST', body: JSON.stringify(payload) });
+    } catch (e) {
+      throw new Error('網路連線失敗，請確認網路後再試一次');
+    }
+    if (!res.ok) throw new Error('伺服器回應錯誤（' + res.status + '）');
+    const json = await res.json();
+    if (!json.ok && json.code === 'TOKEN_EXPIRED') {
+      relogin();
+      throw new Error('登入已過期，重新登入中…');
+    }
+    return json;
+  }
+
+  function relogin() {
+    if (sessionStorage.getItem('relogin')) {
+      sessionStorage.removeItem('relogin');
+      showError('登入狀態異常，請關閉後重新開啟打卡連結');
+      return;
+    }
+    sessionStorage.setItem('relogin', '1');
+    liff.logout();
+    location.reload();
+  }
+
+  // ===== 啟動 =====
+  async function main() {
+    startClock();
+    if (CONFIG.LIFF_ID.indexOf('請填入') === 0 || CONFIG.GAS_URL.indexOf('請填入') === 0) {
+      return showError('管理者尚未設定 LIFF ID 或 Apps Script 網址');
+    }
+    try {
+      await liff.init({ liffId: CONFIG.LIFF_ID });
+    } catch (e) {
+      return showError('LINE 初始化失敗：' + e.message);
+    }
+    if (!liff.isLoggedIn()) {
+      liff.login({ redirectUri: location.href });
+      return;
+    }
+    const decoded = liff.getDecodedIDToken();
+    if (!decoded || decoded.exp * 1000 < Date.now() + 60 * 1000) {
+      relogin();
+      return;
+    }
+    sessionStorage.removeItem('relogin');
+
+    try {
+      route(await api('status'));
+    } catch (e) {
+      showError(e.message);
+    }
+  }
+
+  function route(st) {
+    if (!st.ok) return showError(st.message);
+    if (st.status === 'new') {
+      show('register');
+    } else if (st.status === 'pending') {
+      $('pending-name').textContent = st.name || '';
+      show('pending');
+    } else if (st.status === 'disabled') {
+      show('disabled');
+    } else {
+      setupPunch(st);
+    }
+  }
+
+  // ===== 首次綁定 =====
+  $('btn-register').addEventListener('click', async () => {
+    const name = $('reg-name').value.trim();
+    if (name.length < 2) return setMsg('reg-msg', '請輸入真實姓名（至少 2 個字）');
+    const btn = $('btn-register');
+    btn.disabled = true;
+    btn.textContent = '送出中…';
+    setMsg('reg-msg', '');
+    try {
+      const r = await api('register', { name: name });
+      if (!r.ok) setMsg('reg-msg', r.message);
+      else route(r);
+    } catch (e) {
+      setMsg('reg-msg', e.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '送出申請';
+    }
+  });
+
+  // ===== 打卡畫面 =====
+  function setupPunch(st) {
+    $('staff-name').textContent = st.name;
+    let suggest = '上班';
+    if (st.lastPunch) {
+      $('last-punch').textContent = '最近一次：' + st.lastPunch.type + ' ' + st.lastPunch.time;
+      if (st.lastPunch.recent && st.lastPunch.type === '上班') suggest = '下班';
+    } else {
+      $('last-punch').textContent = '尚無打卡紀錄';
+    }
+    selectType(suggest);
+    show('punch');
+    locate();
+  }
+
+  document.querySelectorAll('.type-btn').forEach((b) => {
+    b.addEventListener('click', () => selectType(b.dataset.type));
+  });
+
+  function selectType(type) {
+    state.type = type;
+    document.querySelectorAll('.type-btn').forEach((b) => b.classList.toggle('active', b.dataset.type === type));
+    updateSubmit();
+  }
+
+  function updateSubmit() {
+    const btn = $('btn-submit');
+    if (state.sending) { btn.disabled = true; btn.textContent = '送出中…'; return; }
+    if (!state.type) { btn.disabled = true; btn.textContent = '請先選擇上班或下班'; return; }
+    if (!state.pos) { btn.disabled = true; btn.textContent = '等待定位中…'; return; }
+    btn.disabled = false;
+    btn.textContent = '送出「' + state.type + '」打卡';
+  }
+
+  // ===== GPS 定位：持續取得最多 15 秒，保留最準的一次 =====
+  function locate() {
+    stopWatch();
+    state.pos = null;
+    updateSubmit();
+    setLoc('定位中…', '', '');
+    if (!navigator.geolocation) {
+      setLoc('此裝置不支援定位', '', 'loc-err');
+      return;
+    }
+    state.watchId = navigator.geolocation.watchPosition(
+      (p) => {
+        const acc = Math.round(p.coords.accuracy);
+        if (!state.pos || acc < state.pos.accuracy) {
+          state.pos = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: acc };
+          renderLoc();
+          updateSubmit();
+        }
+        if (acc <= 30) stopWatch();
+      },
+      (err) => {
+        stopWatch();
+        if (!state.pos) locError(err);
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
+    );
+    state.watchTimer = setTimeout(() => {
+      stopWatch();
+      if (!state.pos) setLoc('定位逾時', '請移動到空曠處，或確認已開啟手機定位後按「重新定位」', 'loc-err');
+    }, 15000);
+  }
+
+  function stopWatch() {
+    if (state.watchId !== null) navigator.geolocation.clearWatch(state.watchId);
+    if (state.watchTimer) clearTimeout(state.watchTimer);
+    state.watchId = null;
+    state.watchTimer = null;
+  }
+
+  function renderLoc() {
+    const p = state.pos;
+    const good = p.accuracy <= 100;
+    setLoc(good ? '已取得定位' : '已取得定位（精準度較差）',
+      '誤差約 ' + p.accuracy + ' 公尺' + (good ? '' : '，建議移到戶外後重新定位'),
+      good ? 'loc-ok' : 'loc-warn');
+  }
+
+  function setLoc(text, detail, cls) {
+    const el = $('loc-status');
+    el.textContent = text;
+    el.className = cls || '';
+    $('loc-detail').textContent = detail || '';
+  }
+
+  function locError(err) {
+    const ua = navigator.userAgent;
+    const isIOS = /iPhone|iPad|iPod/i.test(ua);
+    if (err.code === 1) {
+      setLoc('未允許取得位置',
+        isIOS ? '請到 iPhone「設定 → LINE → 位置」選擇「使用 App 期間」，再按「重新定位」'
+              : '請到手機「設定 → 應用程式 → LINE → 權限 → 位置」選擇允許，再按「重新定位」',
+        'loc-err');
+    } else {
+      setLoc('無法取得位置', '請確認手機已開啟定位服務（GPS）後按「重新定位」', 'loc-err');
+    }
+  }
+
+  $('btn-relocate').addEventListener('click', locate);
+
+  // ===== 送出打卡 =====
+  $('btn-submit').addEventListener('click', async () => {
+    if (state.sending || !state.type || !state.pos) return;
+    state.sending = true;
+    updateSubmit();
+    setMsg('punch-msg', '');
+    try {
+      const r = await api('punch', {
+        type: state.type,
+        lat: state.pos.lat,
+        lng: state.pos.lng,
+        accuracy: state.pos.accuracy,
+        note: $('note').value.trim(),
+      });
+      if (!r.ok) {
+        setMsg('punch-msg', r.message);
+        return;
+      }
+      let sent = false;
+      if (liff.isInClient()) {
+        try {
+          await liff.sendMessages([{ type: 'text', text: buildGroupMessage(r) }]);
+          sent = true;
+        } catch (e) {
+          console.warn('sendMessages failed', e);
+        }
+      }
+      stopWatch();
+      showDone(r, sent);
+    } catch (e) {
+      setMsg('punch-msg', e.message);
+    } finally {
+      state.sending = false;
+      updateSubmit();
+    }
+  });
+
+  function buildGroupMessage(r) {
+    const lines = [
+      '【' + r.type + '打卡】' + r.name,
+      '🕗 ' + r.time,
+      '📍 ' + r.address,
+    ];
+    if (r.note) lines.push('📝 ' + r.note);
+    if (r.flags && r.flags.indexOf('定位不準') >= 0) lines.push('⚠️ 定位誤差約 ' + r.accuracy + ' 公尺');
+    lines.push('🗺 ' + r.mapUrl);
+    return lines.join('\n');
+  }
+
+  function showDone(r, sent) {
+    $('done-title').textContent = r.type + '打卡成功';
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    $('done-detail').innerHTML =
+      '🕗 ' + esc(r.time) + '<br>' +
+      '📍 ' + esc(r.address) + '<br>' +
+      (r.note ? '📝 ' + esc(r.note) + '<br>' : '') +
+      '🗺 <a href="' + esc(r.mapUrl) + '" target="_blank">查看地圖</a>';
+    setMsg('done-msg', sent ? '已發送回報到群組' :
+      '已記錄到出勤表，但沒有發送群組訊息（請從打卡群組裡點開連結）');
+    show('done');
+  }
+
+  main();
+</script>
+</body>
+</html>
